@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Hermes · Panes</title>
+<link rel="icon" type="image/svg+xml" href="static/favicon.svg">
+<script>(function(){try{var t=(localStorage.getItem('hermes-theme')||'dark').toLowerCase();if(t==='system')t=window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';if(t!=='light')document.documentElement.classList.add('dark');}catch(e){document.documentElement.classList.add('dark');}})()</script>
+<script>(function(){try{if(!window.matchMedia('(min-width:1024px)').matches)location.replace('./');}catch(e){}})()</script>
+<link rel="stylesheet" href="static/panes.css?v=__WEBUI_VERSION__">
+</head>
+<body>
+<header class="panes-bar">
+  <span class="panes-title" data-i18n="panes_title">Panes</span>
+  <form id="panesAddForm" class="panes-add" autocomplete="off">
+    <label class="panes-field"><span data-i18n="panes_kind">Pane</span>
+      <select id="panesKind">
+        <option value="chat" data-i18n="panes_kind_chat">Chat</option>
+        <option value="delegates" data-i18n="panes_kind_delegates">Delegates</option>
+      </select>
+    </label>
+    <label class="panes-field" id="panesProfileField"><span data-i18n="panes_profile">Profile</span>
+      <select id="panesProfile"></select>
+    </label>
+    <label class="panes-field" id="panesWatchField" hidden><span data-i18n="panes_watch">Watch</span>
+      <select id="panesWatch"></select>
+    </label>
+    <button type="submit" id="panesAddBtn" class="panes-btn panes-btn-primary" data-i18n="panes_add">Add pane</button>
+    <span id="panesLimit" class="panes-limit" aria-live="polite"></span>
+  </form>
+  <button type="button" id="panesLayoutBtn" class="panes-btn" aria-pressed="false" data-i18n="panes_side_by_side">Side by side</button>
+  <a class="panes-btn panes-back" href="./" data-i18n="panes_back">Single view</a>
+</header>
+<main id="panesGrid" class="panes-grid" data-count="0"></main>
+<p id="panesEmpty" class="panes-empty" data-i18n="panes_empty" hidden>Add a pane to start. Each pane keeps its own profile.</p>
+<p id="panesNarrow" class="panes-narrow"><span data-i18n="panes_desktop_only">The multi-pane view needs a wider window.</span> <a href="./" data-i18n="panes_back">Single view</a></p>
+<script>window.__HERMES_MAX_PANES__=__MAX_PANES__;</script>
+<script src="static/i18n.js?v=__WEBUI_VERSION__"></script>
+<script src="static/panes.js?v=__WEBUI_VERSION__"></script>
+</body>
+</html>

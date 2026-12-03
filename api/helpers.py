@@ -265,8 +265,13 @@ _CSP_IMG_BASE = "'self' data: blob:"
 # dashboard/extension iframes keep working). An operator can widen it, opt-in,
 # via HERMES_WEBUI_CSP_FRAME_EXTRA — e.g. to embed a self-hosted dashboard in an
 # extension tab. This governs what THIS page may embed; it does NOT affect
-# frame-ancestors (who may embed the WebUI), which stays 'none'.
+# frame-ancestors (who may embed the WebUI), which stays 'none' (see below).
 _CSP_FRAME_BASE = "'self'"
+# frame-ancestors (who may embed the WebUI): 'none' for every response. The one
+# exception is the app shell answering a same-origin pane request of the
+# multi-pane view (api/pane_view.py), which gets 'self' and SAMEORIGIN.
+_CSP_FRAME_ANCESTORS_NONE = "frame-ancestors 'none'"
+_CSP_FRAME_ANCESTORS_SELF = "frame-ancestors 'self'"
 
 
 def _valid_csp_extra_connect_source(source: str) -> bool:
@@ -375,6 +380,7 @@ def _build_csp_enforced_policy(
     extra_connect_src: str | None = None,
     extra_frame_src: str | None = None,
     extra_img_src: str | None = None,
+    frame_ancestors_self: bool = False,
 ) -> str:
     if extra_connect_src is None:
         extra_connect_src = _csp_extra_connect_src()
@@ -382,20 +388,26 @@ def _build_csp_enforced_policy(
         extra_frame_src = _csp_extra_frame_src()
     if extra_img_src is None:
         extra_img_src = _csp_extra_img_src()
-    return _CSP_SHARED_POLICY_TEMPLATE.format(
+    policy = _CSP_SHARED_POLICY_TEMPLATE.format(
         connect_src=_csp_connect_src(extra_connect_src),
         frame_src=_csp_frame_src(extra_frame_src),
         img_src=_csp_img_src(extra_img_src),
     )
+    if frame_ancestors_self is True:
+        # Only the app shell answering a same-origin pane request (see
+        # api/pane_view.py) may be framed, and only by this origin.
+        policy = policy.replace(_CSP_FRAME_ANCESTORS_NONE, _CSP_FRAME_ANCESTORS_SELF, 1)
+    return policy
 
 
 def _build_csp_report_only_policy(
     extra_connect_src: str | None = None,
     extra_frame_src: str | None = None,
     extra_img_src: str | None = None,
+    frame_ancestors_self: bool = False,
 ) -> str:
     return (
-        _build_csp_enforced_policy(extra_connect_src, extra_frame_src, extra_img_src)
+        _build_csp_enforced_policy(extra_connect_src, extra_frame_src, extra_img_src, frame_ancestors_self)
         + "; report-uri /api/csp-report; report-to csp-endpoint"
     )
 
@@ -416,13 +428,26 @@ def _security_headers(handler):
         except AttributeError:
             pass
     extra_img_src = preset_img_src if isinstance(preset_img_src, str) else _csp_extra_img_src()
+    # Same-origin framing is opt-in per response: only the app-shell route sets
+    # this, after api.pane_view.is_pane_frame_request() accepted the request.
+    # Consumed like the image preset so a keep-alive connection cannot carry it
+    # into a later response; anything but True keeps DENY / 'none'.
+    frame_same_origin = getattr(handler, "_frame_same_origin_preset", False) is True
+    try:
+        delattr(handler, "_frame_same_origin_preset")
+    except AttributeError:
+        pass
     handler._csp_extra_connect_src = extra_connect_src
     handler._csp_extra_frame_src = extra_frame_src
     handler._csp_extra_img_src = extra_img_src
+    handler._csp_frame_ancestors_self = frame_same_origin
     handler.send_header('X-Content-Type-Options', 'nosniff')
-    handler.send_header('X-Frame-Options', 'DENY')
+    handler.send_header('X-Frame-Options', 'SAMEORIGIN' if frame_same_origin else 'DENY')
     handler.send_header('Referrer-Policy', 'same-origin')
-    handler.send_header(_CSP_HEADER_NAME, _build_csp_enforced_policy(extra_connect_src, extra_frame_src, extra_img_src))
+    handler.send_header(
+        _CSP_HEADER_NAME,
+        _build_csp_enforced_policy(extra_connect_src, extra_frame_src, extra_img_src, frame_same_origin),
+    )
     handler.send_header(
         'Permissions-Policy',
         'camera=(), microphone=(self), geolocation=(), clipboard-write=(self)'

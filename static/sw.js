@@ -25,6 +25,7 @@ const SHELL_ASSETS = [
   './static/style.css' + VQ,
   './static/pwa-startup.js' + VQ,
   './static/window_profile.js' + VQ,
+  './static/pane_mode.js' + VQ,
   './static/boot.js' + VQ,
   './static/assistant_turn_anchors.js' + VQ,
   './static/a11y-helpers.js' + VQ,
@@ -121,13 +122,23 @@ self.addEventListener('fetch', (event) => {
   // Page navigations must be network-first. A stale cached './' response can
   // otherwise hide the server's 302-to-login after auth expiry, or ignore a
   // freshly set login cookie until the user manually refreshes.
+  // A pane of the multi-pane view (?pane=1) loads straight from the network:
+  // the server only lets this origin frame it when the browser's own
+  // Sec-Fetch-Dest/Site headers say so, and it is never the './' fallback.
+  if (event.request.mode === 'navigate' && url.searchParams.get('pane') === '1') {
+    return;
+  }
+
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(new Request(event.request, { cache: 'no-store' })).then((response) => {
+        // The multi-pane page (/panes) is not the app shell: never store it
+        // as the './' offline fallback.
         if (
           event.request.method === 'GET' &&
           response.status === 200 &&
-          !response.redirected
+          !response.redirected &&
+          !url.pathname.endsWith('/panes')
         ) {
           const clone = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put('./', clone));

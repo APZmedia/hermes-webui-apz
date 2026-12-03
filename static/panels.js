@@ -7646,6 +7646,14 @@ function renderProfileDropdown(data) {
     mgmt.innerHTML = `${li('settings',12)} ${esc(t('manage_profiles'))}`;
     mgmt.onclick = () => { closeProfileDropdown(); mobileSwitchPanel('profiles'); };
     dd.appendChild(mgmt);
+    // Multi-pane view (/panes): desktop only (CSS hides it on narrow screens)
+    // and never offered inside a pane.
+    if (!(typeof hermesPaneMode === 'function' && hermesPaneMode())) {
+      const panes = document.createElement('div'); panes.className = 'profile-opt ws-manage pane-view-entry';
+      panes.innerHTML = `${li('layers',12)} ${esc(t('panes_open'))}`;
+      panes.onclick = () => { closeProfileDropdown(); window.open('panes', '_blank', 'noopener'); };
+      dd.appendChild(panes);
+    }
   }
   // Sync titlebar label to the resolved active profile
   const tbl = $('titlebarProfileLabel');

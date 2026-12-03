@@ -8723,6 +8723,9 @@ function _sidebarSseBackgrounded(){
   if(typeof document === 'undefined') return false;
   if(document.hidden) return true;
   if(typeof document.hasFocus === 'function' && !document.hasFocus()) return true;
+  // Panes of the multi-pane view keep no sidebar stream open: the chat streams
+  // of up to 4 panes must fit the browser's per-origin connection pool.
+  if(typeof hermesPaneMode === 'function' && hermesPaneMode()) return true;
   return false;
 }
 

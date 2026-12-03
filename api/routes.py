@@ -18487,6 +18487,11 @@ def handle_get(handler, parsed) -> bool:
     if parsed.path in ("/session/manifest.json", "/session/manifest.webmanifest"):
         return _serve_manifest(handler)
 
+    if parsed.path == "/panes":
+        from api.pane_view import serve_panes_page
+
+        return serve_panes_page(handler)
+
     if parsed.path in ("/", "/index.html", "/sessions") or parsed.path.startswith("/session/"):
         try:
             from api.extensions import inject_extension_tags
@@ -18522,12 +18527,22 @@ def handle_get(handler, parsed) -> bool:
                     json.dumps(csp_img_extra_sources(extra_img_src)).replace("<", "\\u003c"),
                 )
             )
+            body = inject_extension_tags(html)
+            # A pane of the multi-pane view (/panes) is the only response a
+            # same-origin parent may frame; every other response keeps DENY.
+            from api.pane_view import mark_pane_frame_response
+
+            mark_pane_frame_response(handler, parsed)
             return t(
                 handler,
-                inject_extension_tags(html),
+                body,
                 content_type="text/html; charset=utf-8",
             )
         except Exception as exc:
+            try:
+                delattr(handler, "_frame_same_origin_preset")
+            except AttributeError:
+                pass
             return _serve_shell_unavailable(handler, exc)
 
     if parsed.path == "/share" or parsed.path.startswith("/share/"):

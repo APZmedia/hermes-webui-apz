@@ -4428,6 +4428,11 @@ window._mirrorSpeechSettingsFromServer=_mirrorSpeechSettingsFromServer;
   if (activeProfileState.status === 'recovery-redirect') return;
   S.activeProfile = activeProfileState.profile;
   S.activeProfileIsDefault = activeProfileState.isDefault;
+  // A new window is served the last used profile (cookie); pin it so a later
+  // switch in another window does not re-scope this one.
+  if (activeProfileState.status === 'resolved') {
+    if(typeof HermesWindowProfile!=='undefined'&&HermesWindowProfile) HermesWindowProfile.pin(S.activeProfile);
+  }
   applyBotName();
   // Update profile chip label immediately
   const profileLabel=$('profileChipLabel');

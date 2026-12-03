@@ -118,12 +118,14 @@ from api.config import HOST, PORT, STATE_DIR, SESSION_DIR, DEFAULT_WORKSPACE
 from api.helpers import (
     j,
     advertise_connection_close,
+    arm_connection_close_if_body_pending,
     get_profile_cookie,
     _build_csp_report_only_policy,
     _CLIENT_DISCONNECT_ERRORS,
     send_server_error,
 )
 from api.profiles import set_request_profile, clear_request_profile
+from api.window_profile import apply_window_profile, read_window_profile_request
 from api.routes import handle_delete, handle_get, handle_patch, handle_post, handle_put, apply_cors_preflight_headers, fold_api_path
 from api.run_drain import RunAdmissionClosed, ShutdownDrain, send_admission_closed
 from api.startup import auto_install_agent_deps, fix_credential_permissions
@@ -391,10 +393,15 @@ class Handler(BaseHTTPRequestHandler):
         cookie_profile = get_profile_cookie(self)
         if cookie_profile:
             set_request_profile(cookie_profile)
+        window_profile = read_window_profile_request(self)
         try:
             parsed = fold_api_path(self, urlparse(self.path))  # case-insensitive /api/ routing (#3943)
             # Body-pending-aware: a body-bearing GET failing auth would poison reuse (#7550).
             if not check_auth_or_close(self, parsed): return
+            window_profile_error = apply_window_profile(self, window_profile)
+            if window_profile_error:
+                arm_connection_close_if_body_pending(self)  # body-bearing GET (#7550)
+                return j(self, window_profile_error[1], status=window_profile_error[0])
             result = handle_get(self, parsed)
             if result is False:
                 return j(self, {'error': 'not found'}, status=404)
@@ -419,10 +426,15 @@ class Handler(BaseHTTPRequestHandler):
         cookie_profile = get_profile_cookie(self)
         if cookie_profile:
             set_request_profile(cookie_profile)
+        window_profile = read_window_profile_request(self)
         try:
             parsed = fold_api_path(self, urlparse(self.path))  # case-insensitive /api/ routing (#3943)
             _is_csp_report_post = parsed.path == "/api/csp-report" and self.command == "POST"
             if not _is_csp_report_post and not check_auth_or_close(self, parsed): return
+            window_profile_error = None if _is_csp_report_post else apply_window_profile(self, window_profile)
+            if window_profile_error:
+                arm_connection_close_if_body_pending(self)  # rejected before the body was read (#7550)
+                return j(self, window_profile_error[1], status=window_profile_error[0])
             result = route_func(self, parsed)
             if result is False:
                 return j(self, {'error': 'not found'}, status=404)

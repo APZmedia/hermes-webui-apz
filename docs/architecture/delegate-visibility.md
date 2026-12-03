@@ -19,7 +19,9 @@ the hooks that refresh the strip.
   Agent's in-process registry or gateway RPC authority and is out of scope.
 - It polls every 3 s only while a child is running, or for up to 60 s after a
   `delegate_task` call starts in this window's stream (until the children
-  appear). The turn's `done` event ends that watch. It stops when nothing runs,
+  appear). It refreshes once when that call completes, and the turn's `done`
+  event ends the watch. The hooks in `static/messages.js` are plain calls
+  (`delegatesWatchStarted`, `refreshDelegatesStrip`, `delegatesTurnEnded`). It stops when nothing runs,
   and it only ever polls the session open in this window.
 
 ## Linking a delegation to its parent

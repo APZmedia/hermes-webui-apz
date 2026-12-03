@@ -213,3 +213,8 @@ function syncDelegatesStripSession(){
   if(!sid){_delegatesReset('');return;}
   refreshDelegatesStrip(sid);
 }
+
+// Stream hooks (static/messages.js). Kept as plain calls so the handlers there
+// stay free of object literals.
+function delegatesWatchStarted(sid){ return refreshDelegatesStrip(sid,{watch:true}); }
+function delegatesTurnEnded(sid){ return refreshDelegatesStrip(sid,{stopWatch:true}); }

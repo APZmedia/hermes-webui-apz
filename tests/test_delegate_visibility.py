@@ -659,8 +659,14 @@ def test_client_wiring():
     body = ui[ui.index("function syncTopbar(){"):][:300]
     assert "syncDelegatesStripSession()" in body
     msgs = (REPO_ROOT / "static" / "messages.js").read_text(encoding="utf-8")
-    assert msgs.count("d.name==='delegate_task'&&typeof refreshDelegatesStrip==='function'") == 2
-    assert "refreshDelegatesStrip(activeSid,{stopWatch:true})" in msgs
+    tool_start = msgs[msgs.index("source.addEventListener('tool',e=>{"):][:600]
+    tool_done = msgs[msgs.index("source.addEventListener('tool_complete',e=>{"):][:600]
+    assert "d.name==='delegate_task'&&typeof delegatesWatchStarted==='function') delegatesWatchStarted(activeSid);" in tool_start
+    assert "d.name==='delegate_task'&&typeof refreshDelegatesStrip==='function') refreshDelegatesStrip(activeSid);" in tool_done
+    assert "typeof delegatesTurnEnded==='function') delegatesTurnEnded(activeSid);" in msgs
+    js = DELEGATES_JS.read_text(encoding="utf-8")
+    assert "function delegatesWatchStarted(sid){ return refreshDelegatesStrip(sid,{watch:true}); }" in js
+    assert "function delegatesTurnEnded(sid){ return refreshDelegatesStrip(sid,{stopWatch:true}); }" in js
 
 
 def test_i18n_keys_in_every_locale():

@@ -196,9 +196,25 @@ def test_isolated_profile_mode_ignores_window_profile(profiles_home, auth_off, m
 
 def test_server_applies_window_profile_after_auth():
     src = (REPO_ROOT / "server.py").read_text(encoding="utf-8")
-    for marker in ("if not check_auth_or_close(self, parsed): return\n            window_profile_error = apply_window_profile(",
-                   "check_auth_or_close(self, parsed): return\n            window_profile_error = None if _is_csp_report_post else apply_window_profile("):
+    for marker in ("if not check_auth_or_close(self, parsed): return\n            if reject_window_profile(self): return",
+                   "check_auth_or_close(self, parsed): return\n            if not _is_csp_report_post and reject_window_profile(self): return"):
         assert marker in src
+
+
+def test_reject_sends_error_and_closes_connection(profiles_home, auth_off, monkeypatch):
+    from api import helpers
+
+    sent, armed = [], []
+    monkeypatch.setattr(helpers, "j", lambda h, body, status=200, **kw: sent.append((status, body)))
+    monkeypatch.setattr(helpers, "arm_connection_close_if_body_pending", lambda h: armed.append(h))
+    bad = _Handler(headers={wp.WINDOW_PROFILE_HEADER: "ghost"})
+    assert wp.reject_window_profile(bad) is True
+    assert sent == [(400, {"error": "Unknown window profile", "code": "window_profile_invalid"})]
+    assert armed == [bad]
+    sent.clear()
+    assert wp.reject_window_profile(_Handler(headers={wp.WINDOW_PROFILE_HEADER: "alpha"})) is False
+    assert wp.reject_window_profile(_Handler()) is False
+    assert sent == []
 
 
 # ── Live server: two windows, one shared cookie jar ──────────────────────────

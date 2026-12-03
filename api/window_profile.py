@@ -148,3 +148,20 @@ def apply_window_profile(handler, requested: Optional[str]) -> Optional[tuple[in
     if not _profiles_match(get_active_profile_name(), name):
         return 403, {'error': 'Window profile could not be applied', 'code': 'window_profile_forbidden'}
     return None
+
+
+def reject_window_profile(handler) -> bool:
+    """Read and apply this request's window profile (call after ``check_auth``).
+
+    Returns False when the request may proceed. On refusal it sends the error
+    response and returns True. The body has not been read yet, so the
+    connection is closed instead of reused (#7550).
+    """
+    error = apply_window_profile(handler, read_window_profile_request(handler))
+    if not error:
+        return False
+    from api.helpers import arm_connection_close_if_body_pending, j
+
+    arm_connection_close_if_body_pending(handler)
+    j(handler, error[1], status=error[0])
+    return True

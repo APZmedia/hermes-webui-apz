@@ -277,19 +277,26 @@ def _ledger_rows(conn: sqlite3.Connection | None, session_id: str) -> list[dict[
     return out
 
 
-def _child_sessions(conn: sqlite3.Connection | None, session_id: str) -> dict[str, str]:
-    """``{subagent_id: child session id}`` for stored children of *session_id*."""
+def _child_sessions(conn: sqlite3.Connection | None, session_id: str) -> tuple[dict[str, str], set[str]]:
+    """Stored children of *session_id*: ``({subagent_id: child id}, {child ids with messages})``.
+
+    A child row is reserved before its first turn is persisted; until it has a
+    message the WebUI cannot open it, so only children with messages are linked.
+    """
     if conn is None:
-        return {}
+        return {}, set()
     try:
         rows = conn.execute(
-            "SELECT id, json_extract(model_config, '$._subagent_id') FROM sessions "
-            "WHERE parent_session_id = ? AND source = 'subagent' LIMIT 500",
+            "SELECT s.id, json_extract(s.model_config, '$._subagent_id'), "
+            "EXISTS (SELECT 1 FROM messages m WHERE m.session_id = s.id) FROM sessions s "
+            "WHERE s.parent_session_id = ? AND s.source = 'subagent' LIMIT 500",
             (session_id,),
         ).fetchall()
     except sqlite3.Error:
-        return {}
-    return {str(sub): str(sid) for sid, sub in rows if isinstance(sub, str) and sub and isinstance(sid, str)}
+        return {}, set()
+    by_subagent = {str(sub): str(sid) for sid, sub, _ in rows if isinstance(sub, str) and sub and isinstance(sid, str)}
+    readable = {str(sid) for sid, _, has in rows if isinstance(sid, str) and has}
+    return by_subagent, readable
 
 
 def _result_entries(payload: Any) -> list[dict[str, Any]]:
@@ -384,6 +391,7 @@ def _build_delegation(
     results: list[dict[str, Any]],
     ledger: dict[str, Any] | None,
     children: dict[str, str],
+    readable: set[str],
     with_tail: bool,
     now: float,
     background: bool = False,
@@ -435,6 +443,8 @@ def _build_delegation(
         task = tasks[index]
         if not task.get("child_session_id") and task.get("subagent_id") in children:
             task["child_session_id"] = children[task["subagent_id"]]
+        if task.get("child_session_id") not in readable:
+            task["child_session_id"] = None
         log_path = root / delegation_id / f"task-{index}.log"
         tail = None
         last_activity = None
@@ -495,7 +505,7 @@ def session_delegates(
     conn = _readonly_connect(Path(home) / "state.db")
     try:
         ledger = _ledger_rows(conn, session_id)
-        children = _child_sessions(conn, session_id)
+        children, readable = _child_sessions(conn, session_id)
     finally:
         if conn is not None:
             try:
@@ -557,6 +567,7 @@ def session_delegates(
             results=slot["results"],
             ledger=slot["ledger"],
             children=children,
+            readable=readable,
             with_tail=position < TAIL_DELEGATIONS,
             background=slot["background"],
             now=now,

@@ -47,7 +47,7 @@ def _write_manifest(home: Path, did: str, tasks: list[dict], *, completed: bool 
     return d
 
 
-def _make_state_db(home: Path, *, ledger=(), children=()) -> None:
+def _make_state_db(home: Path, *, ledger=(), children=(), empty_children=()) -> None:
     conn = sqlite3.connect(home / "state.db")
     conn.execute(
         "CREATE TABLE async_delegations (delegation_id TEXT PRIMARY KEY, origin_session TEXT NOT NULL,"
@@ -59,17 +59,22 @@ def _make_state_db(home: Path, *, ledger=(), children=()) -> None:
         "CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT NOT NULL, model_config TEXT,"
         " parent_session_id TEXT, started_at REAL NOT NULL)"
     )
+    conn.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL,"
+                 " content TEXT, timestamp REAL NOT NULL)")
     for row in ledger:
         conn.execute(
             "INSERT INTO async_delegations (delegation_id, origin_session, origin_ui_session_id, state,"
             " dispatched_at, completed_at, updated_at, result_json, delivery_state) VALUES (?,?,?,?,?,?,?,?,?)",
             row,
         )
-    for child_id, parent, subagent_id in children:
+    for child_id, parent, subagent_id in list(children) + list(empty_children):
         conn.execute(
             "INSERT INTO sessions VALUES (?, 'subagent', ?, ?, ?)",
             (child_id, json.dumps({"_delegate_from": parent, "_subagent_id": subagent_id}), parent, time.time()),
         )
+    for child_id, _parent, _sub in children:
+        conn.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, 'user', 'goal', ?)",
+                     (child_id, time.time()))
     conn.commit()
     conn.close()
 
@@ -148,6 +153,18 @@ def test_transcript_result_links_completed_delegation_with_tail_and_route(home, 
     assert t["profile"] is None and t["profile_source"] is None
 
 
+def test_transcript_link_only_for_children_with_stored_messages(home, no_registry):
+    """A reserved child row with no persisted turn cannot be opened yet: no link."""
+    _write_manifest(home, "deleg_link0002", [{"goal": "a"}, {"goal": "b"}])
+    _make_state_db(home, children=[("child_ready", PARENT, "sa-0-r")], empty_children=[("child_empty", PARENT, "sa-1-e")])
+    messages = [_tool_result({"delegation_id": "deleg_link0002", "results": [
+        {"task_index": 0, "status": "completed", "subagent_id": "sa-0-r"},
+        {"task_index": 1, "status": "running", "subagent_id": "sa-1-e"}]})]
+    t0, t1 = dl.session_delegates(PARENT, home=home, messages=messages)["delegations"][0]["tasks"]
+    assert t0["child_session_id"] == "child_ready"
+    assert t1["child_session_id"] is None
+
+
 def test_unlinked_live_dirs_are_never_listed(home, no_registry):
     """A live dir in the same profile that no source links to this parent stays hidden."""
     _write_manifest(home, "deleg_other999", [{"goal": "someone else's work"}])
@@ -173,7 +190,7 @@ def test_ledger_links_background_delegation_for_this_parent_only(home, no_regist
 
 def test_registry_gives_live_status_exact_profile_and_child_session(home, fake_registry, monkeypatch):
     _write_manifest(home, "deleg_live0001", [{"goal": "task zero"}, {"goal": "task one"}])
-    _make_state_db(home)
+    _make_state_db(home, children=[("child_live_1", PARENT, "sa-1")])
     target_home = home.parent / "root" / "profiles" / "alpha"
     monkeypatch.setattr(dl, "_profile_from_home", lambda h: "alpha" if h == target_home else None)
     fake_registry["sa-1"] = {
@@ -218,6 +235,45 @@ def test_missing_live_dir_still_reports_results_without_tail(home, no_registry):
     [d] = out["delegations"]
     assert d["log_available"] is False
     assert d["tasks"][0]["status"] == "completed" and d["tasks"][0]["tail"] is None
+
+
+def test_profile_from_home_names_only_exact_profile_homes(tmp_path, monkeypatch):
+    """The unpatched resolver: a profile home, the root home, and anything else."""
+    import api.profiles as profiles
+
+    root = tmp_path / "hermes"
+    (root / "profiles" / "research").mkdir(parents=True)
+
+    def home_for(name):
+        return root if name == "default" else root / "profiles" / name
+
+    monkeypatch.setattr(profiles, "get_hermes_home_for_profile", home_for)
+    assert dl._profile_from_home(root / "profiles" / "research") == "research"
+    assert dl._profile_from_home(str(root)) == "default"
+    assert dl._profile_from_home(tmp_path / "elsewhere" / "profiles" / "research") is None
+    assert dl._profile_from_home(root / "profiles" / "Bad Name") is None
+    assert dl._profile_from_home(None) is None
+
+
+def test_registry_profile_badge_end_to_end_without_patching_the_resolver(home, fake_registry, monkeypatch, tmp_path):
+    import api.profiles as profiles
+
+    root = tmp_path / "hermes"
+    target = root / "profiles" / "writer"
+    target.mkdir(parents=True)
+    monkeypatch.setattr(profiles, "get_hermes_home_for_profile",
+                        lambda name: root if name == "default" else root / "profiles" / name)
+    _write_manifest(home, "deleg_prof0001", [{"goal": "write it"}])
+    _make_state_db(home)
+    fake_registry["sa-0"] = {
+        "subagent_id": "sa-0", "delegation_id": "deleg_prof0001", "status": "running",
+        "owner_agent_session_id": PARENT,
+        "agent": _child(home, "deleg_prof0001", 0, _delegate_profile_home=str(target),
+                        _delegate_route={"backend": "profiles", "label": "Writer desk"}),
+    }
+    task = dl.session_delegates(PARENT, home=home, messages=[])["delegations"][0]["tasks"][0]
+    assert task["profile"] == "writer" and task["profile_source"] == "live"
+    assert task["route_label"] == "Writer desk"
 
 
 # ---------------------------------------------------------------------------
@@ -512,6 +568,15 @@ function find(n,cls){const out=[];(function w(x){for(const c of x.children){if(S
     const pending=d.refreshDelegatesStrip('p2');ctx.S.session={session_id:'p3'};resolve(running);await pending;
     out.hiddenAfterStale=strip.hidden;
     out.foreignIgnored=(await d.refreshDelegatesStrip('other'))===undefined && strip.hidden;
+  }else if(scenario==='inflight-switch'){
+    // A poll for p1 is still in flight when the window opens p2: p2 must still be fetched.
+    const pending=[];ctx.api=(path)=>{ctx.calls.push(path);return new Promise(r=>pending.push(r));};
+    const first=d.refreshDelegatesStrip('p1');
+    ctx.S.session={session_id:'p2'};d.syncDelegatesStripSession();
+    out.calls=ctx.calls.slice();
+    pending[0](running);await first;
+    pending[1]({...running,session_id:'p2'});await new Promise(r=>setImmediate(r));
+    out.shown=!strip.hidden;out.timers=timers.length;
   }else if(scenario==='error'){
     ctx.responses.push(new Error('offline'));
     await d.refreshDelegatesStrip('p1');out.hidden=strip.hidden;out.timers=timers.length;
@@ -563,6 +628,12 @@ def test_client_is_scoped_to_the_open_session(tmp_path):
     out = _run_client(tmp_path, "switch")
     assert out["shownBefore"] is True and out["hiddenAfterLeave"] is True
     assert out["hiddenAfterStale"] is True and out["foreignIgnored"] is True
+
+
+def test_client_fetches_new_session_while_old_request_is_in_flight(tmp_path):
+    out = _run_client(tmp_path, "inflight-switch")
+    assert out["calls"] == ["/api/session/delegates?session_id=p1", "/api/session/delegates?session_id=p2"]
+    assert out["shown"] is True and out["timers"] == 1
 
 
 def test_client_hides_and_does_not_poll_on_error(tmp_path):

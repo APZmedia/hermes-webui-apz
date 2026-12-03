@@ -12,7 +12,9 @@ the hooks that refresh the strip.
   a tail of its live log (the last 40 lines of at most 16 KB). Running
   children show their tail open; finished ones keep it behind "Show log".
 - "Open transcript" opens the child's stored session (view-only, as in the
-  sidebar's nested children).
+  sidebar's nested children). It is offered only once the child has a stored
+  message: the Agent reserves the child row before its first turn persists,
+  and an empty row cannot be opened yet.
 - The strip is **read-only**: no stop, steer or retry. Live control needs the
   Agent's in-process registry or gateway RPC authority and is out of scope.
 - It polls every 3 s only while a child is running, or for up to 60 s after a

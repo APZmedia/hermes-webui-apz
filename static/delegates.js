@@ -12,7 +12,7 @@ const DELEGATES_TAIL_LINES=40;
 let _delegatesSid='';
 let _delegatesTimer=null;
 let _delegatesWatchUntil=0;
-let _delegatesInflight=false;
+let _delegatesInflightSid='';
 let _delegatesData=null;
 let _delegatesCollapsed=false;
 let _delegatesOpenTails=Object.create(null);
@@ -59,15 +59,17 @@ async function refreshDelegatesStrip(sid,opts={}){
   if(sid!==_delegatesSid) _delegatesReset(sid);
   if(opts.watch) _delegatesWatchUntil=Date.now()+DELEGATES_WATCH_MS;
   if(opts.stopWatch) _delegatesWatchUntil=0;
-  if(_delegatesInflight) return;
-  _delegatesInflight=true;
+  // One request per session at a time. A request still running for a session
+  // the window has left must not block the fetch for the one it opened.
+  if(_delegatesInflightSid===sid) return;
+  _delegatesInflightSid=sid;
   let data=null;
   try{
     data=await api('/api/session/delegates?session_id='+encodeURIComponent(sid),{timeoutToast:false,retries:0,redirect401:false});
   }catch(_){
     data=null;
   }finally{
-    _delegatesInflight=false;
+    if(_delegatesInflightSid===sid) _delegatesInflightSid='';
   }
   if(sid!==_delegatesSid||sid!==_delegatesCurrentSid()) return;
   if(data&&Array.isArray(data.delegations)) _delegatesData=data;

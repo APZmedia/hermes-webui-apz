@@ -4,7 +4,8 @@
 // switching profile in one window used to re-scope all the others: their next
 // profile-scoped call failed with 409 session_profile_mismatch. Each window now
 // pins its own profile and sends it with every same-origin request:
-//   - fetch(): the X-Hermes-Profile header;
+//   - fetch() and sendBeacon() (sent as a keepalive fetch when pinned): the
+//     X-Hermes-Profile header;
 //   - EventSource and media/file URLs loaded by the browser (img src, links):
 //     the window_profile query parameter. They cannot send headers; the server
 //     reads the parameter on GET/HEAD only, never for writes.
@@ -104,6 +105,26 @@
       var p=nativeFetch.call(this,input,opts);
       if(p&&typeof p.then==='function') p.then(recoverFromInvalidPin,function(){});
       return p;
+    };
+  }
+
+  // sendBeacon cannot set headers, and writes never read the query parameter.
+  // With a pin, send the beacon as a keepalive fetch instead so it carries the
+  // header (the CSRF shim in index.html does the same when auth is on).
+  if(typeof navigator!=='undefined'&&typeof navigator.sendBeacon==='function'&&typeof nativeFetch==='function'){
+    var nativeBeacon=navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon=function(url,data){
+      try{
+        var name=readPin();
+        if(name&&sameOriginUrl(url)){
+          var headers={};
+          headers[HEADER]=name;
+          if(data&&data.type) headers['Content-Type']=data.type;
+          nativeFetch.call(window,url,{method:'POST',credentials:'include',headers:headers,body:data,keepalive:true});
+          return true;
+        }
+      }catch(_){}
+      return nativeBeacon(url,data);
     };
   }
 

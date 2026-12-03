@@ -29,7 +29,10 @@ a `window.name` it owns or an empty one.
 ## Transport
 
 - `fetch()` to the same origin sends the `X-Hermes-Profile` header. Any method.
-- `EventSource` and browser-loaded media/file URLs cannot send headers; they
+  `sendBeacon()` cannot set headers, so a pinned window sends beacons as a
+  keepalive `fetch()` instead.
+- `EventSource` and browser-loaded URLs (media, workspace file previews and
+  downloads, the JSON export link) cannot send headers; they
   carry `window_profile=<name>` in the query string. The server reads the query
   parameter on `GET`/`HEAD` only. Writes never read it, so a cross-site form or
   link cannot pick the profile a write runs as.

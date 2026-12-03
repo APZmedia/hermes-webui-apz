@@ -291,7 +291,7 @@ NODE = shutil.which("node")
 def test_client_wrapper_sends_window_profile():
     src = (REPO_ROOT / "static" / "window_profile.js").read_text(encoding="utf-8")
     script = """
-const calls=[]; const sources=[];
+const calls=[]; const sources=[]; let out_beaconUnpinned=0;
 class FakeHeaders{constructor(init){this.m={};if(init instanceof FakeHeaders)Object.assign(this.m,init.m);else Object.entries(init||{}).forEach(([k,v])=>this.m[k.toLowerCase()]=v);}
   has(k){return k.toLowerCase() in this.m;} set(k,v){this.m[k.toLowerCase()]=v;} get(k){return this.m[k.toLowerCase()]||null;}}
 globalThis.Headers=FakeHeaders;
@@ -301,7 +301,11 @@ globalThis.window=globalThis; window.name='';
 window.fetch=(url,opts)=>{calls.push({url:String(url),opts});return Promise.resolve({status:200,headers:{get:()=>''}});};
 window.EventSource=function(url,cfg){sources.push(String(url));};
 window.EventSource.CLOSED=2;
+const beacons=[];
+Object.defineProperty(globalThis,'navigator',{value:{sendBeacon(url,data){beacons.push(String(url));return true;}},configurable:true,writable:true});
 eval(SRC);
+navigator.sendBeacon('api/terminal/close',{type:'application/json'});
+out_beaconUnpinned=beacons.length;
 const out={};
 fetch('api/sessions');
 out.unpinned=calls[0].opts&&calls[0].opts.headers?String(calls[0].opts.headers.get('X-Hermes-Profile')):null;
@@ -318,6 +322,14 @@ out.explicit=calls[3].opts.headers.get('X-Hermes-Profile');
 new EventSource('api/chat/stream?stream_id=1');
 out.es=sources[0];
 out.esClosed=EventSource.CLOSED;
+const before=calls.length;
+out.beaconUnpinnedNative=out_beaconUnpinned;
+out.beaconPinnedReturn=navigator.sendBeacon('api/terminal/close',{type:'application/json'});
+const bc=calls[before];
+out.beaconFetch=bc?{url:bc.url,method:bc.opts.method,keepalive:bc.opts.keepalive,header:bc.opts.headers['X-Hermes-Profile'],ct:bc.opts.headers['Content-Type']}:null;
+out.beaconNativeCount=beacons.length;
+navigator.sendBeacon('https://other.example/x',null);
+out.beaconCrossNative=beacons.length;
 out.query=hermesWindowProfileQuery();
 out.withProfile=HermesWindowProfile.withProfile('api/media?path=a');
 window.name='someone-elses-target';
@@ -337,6 +349,15 @@ console.log(JSON.stringify(out));
     assert out["explicit"] == "beta"
     assert out["es"] == "http://h:1/api/chat/stream?stream_id=1&window_profile=alpha"
     assert out["esClosed"] == 2
+    # sendBeacon cannot carry the header: with a pin it becomes a keepalive fetch.
+    assert out["beaconUnpinnedNative"] == 1
+    assert out["beaconPinnedReturn"] is True
+    assert out["beaconFetch"] == {
+        "url": "api/terminal/close", "method": "POST", "keepalive": True,
+        "header": "alpha", "ct": "application/json",
+    }
+    assert out["beaconNativeCount"] == 1
+    assert out["beaconCrossNative"] == 2
     assert out["query"] == "&window_profile=alpha"
     assert out["withProfile"] == "http://h:1/api/media?path=a&window_profile=alpha"
     assert out["foreignNameKept"] is True
@@ -359,3 +380,15 @@ def test_profile_switch_sites_pin_the_window():
     assert pin in (REPO_ROOT / "static" / "sessions.js").read_text(encoding="utf-8")
     boot = (REPO_ROOT / "static" / "boot.js").read_text(encoding="utf-8")
     assert "if (activeProfileState.status === 'resolved') {" in boot and pin in boot
+
+
+def test_browser_loaded_urls_carry_the_window_profile():
+    """URLs the browser loads itself (img/iframe src, downloads, new tabs) cannot
+    send the header, so their builders add the window_profile parameter."""
+    ws = (REPO_ROOT / "static" / "workspace.js").read_text(encoding="utf-8")
+    start = ws.index("function _workspaceRouteForPath(")
+    body = ws[start:ws.index("function _workspaceRouteForPathRel(")]
+    assert "HermesWindowProfile.withProfile(href)" in body
+    boot = (REPO_ROOT / "static" / "boot.js").read_text(encoding="utf-8")
+    start = boot.index("function _buildSessionExportUrl(")
+    assert "HermesWindowProfile.withProfile(url.href)" in boot[start:start + 600]

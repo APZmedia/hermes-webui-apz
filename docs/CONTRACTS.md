@@ -170,6 +170,11 @@ contributor guidance; it does not change runtime behavior or CI gates.
   (`GET /api/session/delegates`): exact linking sources, the parent-profile
   live-log root, fail-closed ownership and paths, bounds, and the strip's
   polling rules. Start here before changing that endpoint or `static/delegates.js`.
+- [`docs/architecture/multi-pane.md`](architecture/multi-pane.md): the
+  multi-pane view (`/panes`): the only same-origin framing exception
+  (`?pane=1` app shell; every other response stays `DENY` / `'none'`), pane
+  mode in the embedded app, the 4-pane cap and the connection budget. Start here
+  before changing framing headers, `static/pane_mode.js` or `static/panes.js`.
 
 When a change touches streaming, recovery, replay, compression, context
 reconstruction, cancellation, approval/clarify, session metadata, or run state,
